@@ -176,80 +176,16 @@ impl Perform for Converter {
         ignore: bool,
         byte: u8,
     ) {
-        if ignore || intermediates.len() > 1 {
+        if ignore || byte != b'm' || !intermediates.is_empty() {
             return;
         }
 
-        let is_sgr = byte == b'm' && intermediates.is_empty();
-        let style = if is_sgr {
-            if params.is_empty() {
-                self.reset_style();
-                return;
-            }
-
-            Some(ansi_term_style_from_sgr_parameters(&mut params.iter()))
-        } else {
-            // Some(Element::Csi(0, 0))
-            None
-        };
-
-        if let Some(style) = style {
-            if let Some(c) = style.get_fg_color() {
-                self.style = self.style.fg_color(Some(c));
-            }
-
-            if let Some(c) = style.get_bg_color() {
-                self.style = self.style.bg_color(Some(c));
-            }
-
-            let mut ss_effects = self.style.get_effects();
-            let effects = style.get_effects();
-            ss_effects |= effects;
-            self.style = self.style.effects(ss_effects);
+        if params.is_empty() {
+            self.reset_style();
+            return;
         }
 
-        match params.iter().next() {
-            Some([0]) => self.reset_style(),
-            Some([21]) => {
-                self.style = self
-                    .style
-                    .effects(self.style.get_effects().remove(Effects::BOLD))
-            }
-            Some([22]) => {
-                self.style = self
-                    .style
-                    .effects(self.style.get_effects().remove(Effects::DIMMED))
-            }
-            Some([23]) => {
-                self.style = self
-                    .style
-                    .effects(self.style.get_effects().remove(Effects::ITALIC))
-            }
-            Some([24]) => {
-                self.style = self
-                    .style
-                    .effects(self.style.get_effects().remove(Effects::UNDERLINE))
-            }
-            Some([25]) => {
-                self.style = self
-                    .style
-                    .effects(self.style.get_effects().remove(Effects::BLINK))
-            }
-            Some([27]) => {}
-            Some([28]) => {
-                self.style = self
-                    .style
-                    .effects(self.style.get_effects().remove(Effects::HIDDEN))
-            }
-            Some([29]) => {
-                self.style = self
-                    .style
-                    .effects(self.style.get_effects().remove(Effects::STRIKETHROUGH))
-            }
-            Some([39]) => self.style = self.style.fg_color(None),
-            Some([49]) => self.style = self.style.bg_color(None),
-            _ => {}
-        }
+        self.style = apply_sgr_parameters(self.style, self.original_style, &mut params.iter());
     }
 
     fn esc_dispatch(&mut self, _intermediates: &[u8], _ignore: bool, _byte: u8) {}
@@ -278,11 +214,14 @@ impl UnicodeWidthChar for Char {
 }
 
 // Based on https://github.com/dandavison/delta/blob/f5b37173fe88a62e37208a9587a0ab4fec0ef107/src/ansi/iterator.rs#L173
-fn ansi_term_style_from_sgr_parameters(params: &mut ParamsIter<'_>) -> Style {
-    let mut style = Style::new();
+/// Applies SGR parameters in order, so a reset (`0`) or cancel code only affects
+/// the parameters before it, as in `ESC[0;1;32m`.
+fn apply_sgr_parameters(mut style: Style, reset: Style, params: &mut ParamsIter<'_>) -> Style {
+    let without =
+        |style: Style, effects: Effects| style.effects(style.get_effects().remove(effects));
     while let Some(param) = params.next() {
         style = match param {
-            // [0] => Some(Attr::Reset),
+            [0] => reset,
             [1] => style.bold(),
             [2] => style.dimmed(),
             [3] => style.italic(),
@@ -292,14 +231,14 @@ fn ansi_term_style_from_sgr_parameters(params: &mut ParamsIter<'_>) -> Style {
             // [7] => style.reversed(),
             [8] => style.hidden(),
             [9] => style.strikethrough(),
-            // [21] => Some(Attr::CancelBold),
-            // [22] => Some(Attr::CancelBoldDim),
-            // [23] => Some(Attr::CancelItalic),
-            // [24] => Some(Attr::CancelUnderline),
-            // [25] => Some(Attr::CancelBlink),
+            [21] => without(style, Effects::BOLD),
+            [22] => without(style, Effects::BOLD | Effects::DIMMED),
+            [23] => without(style, Effects::ITALIC),
+            [24] => without(style, Effects::UNDERLINE),
+            [25] => without(style, Effects::BLINK),
             // [27] => Some(Attr::CancelReverse),
-            // [28] => Some(Attr::CancelHidden),
-            // [29] => Some(Attr::CancelStrike),
+            [28] => without(style, Effects::HIDDEN),
+            [29] => without(style, Effects::STRIKETHROUGH),
             [30] => style.fg_color(Some(anstyle::Color::Ansi(AnsiColor::Black))),
             [31] => style.fg_color(Some(anstyle::Color::Ansi(AnsiColor::Red))),
             [32] => style.fg_color(Some(anstyle::Color::Ansi(AnsiColor::Green))),
@@ -319,7 +258,7 @@ fn ansi_term_style_from_sgr_parameters(params: &mut ParamsIter<'_>) -> Style {
 
                 style.fg_color(parse_sgr_color(&mut iter))
             }
-            // [39] => style.fg_color(None),
+            [39] => style.fg_color(None),
             [40] => style.bg_color(Some(anstyle::Color::Ansi(AnsiColor::Black))),
             [41] => style.bg_color(Some(anstyle::Color::Ansi(AnsiColor::Red))),
             [42] => style.bg_color(Some(anstyle::Color::Ansi(AnsiColor::Green))),
@@ -338,7 +277,7 @@ fn ansi_term_style_from_sgr_parameters(params: &mut ParamsIter<'_>) -> Style {
                 let mut iter = iter::once(params[0]).chain(rgb_iter);
                 style.bg_color(parse_sgr_color(&mut iter))
             }
-            // [49] => style.bg_color(None),
+            [49] => style.bg_color(None),
             [90] => style.fg_color(Some(anstyle::Color::Ansi(AnsiColor::BrightBlack))),
             [91] => style.fg_color(Some(anstyle::Color::Ansi(AnsiColor::BrightRed))),
             [92] => style.fg_color(Some(anstyle::Color::Ansi(AnsiColor::BrightGreen))),
@@ -479,6 +418,26 @@ mod test {
                     },
                 ]
             }
+        );
+    }
+
+    #[test]
+    fn test_convert_combined_reset_and_cancel() {
+        let text = b"\x1b[1;4ma\x1b[0;32mb\x1b[1;31mc\x1b[22;39md";
+        let mut converter = Converter::new(Style::new());
+        let result = converter.convert(text);
+
+        let styles: Vec<Style> = result.chars.iter().map(|c| c.style).collect();
+        assert_eq!(
+            styles,
+            vec![
+                Style::new().bold().underline(),
+                Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green))),
+                Style::new()
+                    .bold()
+                    .fg_color(Some(Color::Ansi(AnsiColor::Red))),
+                Style::new(),
+            ]
         );
     }
 
