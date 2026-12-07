@@ -109,6 +109,17 @@ asdf install viddy latest
 asdf global viddy latest
 ```
 
+## Color output
+
+Viddy captures the command's output instead of running it directly in the
+terminal. Commands that enable color only when their output is a terminal may
+therefore produce plain text. Use the command's option to force color. For
+example, to keep `bat` syntax highlighting without starting its pager:
+
+```shell
+viddy -- bat --color=always --paging=never example.rs
+```
+
 ## Keymaps
 
 | key       |                                            |
