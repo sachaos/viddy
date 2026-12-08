@@ -135,6 +135,16 @@ asdf global viddy latest
 | Shift-O   | (Time machine mode) Go to oldest position  |
 | Shift-N   | (Time machine mode) Go to current position |
 
+## Disable automatic history backups
+
+By default, Viddy saves command output history to a temporary SQLite backup and prints its path when you quit. To keep the history in memory for that session instead, run:
+
+```sh
+viddy --disable_auto_save -- date
+```
+
+This prevents Viddy from writing an automatic history backup. It does not remove any backups from earlier runs and cannot be combined with `--save` or `--load`.
+
 ## Configuration
 
 Viddy can be used without any configuration.
