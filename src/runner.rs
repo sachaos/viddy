@@ -23,6 +23,7 @@ pub async fn run_executor<S: Store>(
     runtime_config: RuntimeConfig,
     shell: Option<(String, Vec<String>)>,
     is_suspend: Arc<Mutex<bool>>,
+    command_size: watch::Receiver<Option<(u16, u16)>>,
 ) -> Result<()> {
     let latest_id = store.get_latest_id()?;
     let mut counter = latest_id.map(|id| id.0 + 1).unwrap_or(0);
@@ -39,7 +40,8 @@ pub async fn run_executor<S: Store>(
             eprintln!("Failed to send start: {:?}", e);
         }
 
-        let result = exec(runtime_config.command.clone(), shell.clone()).await;
+        let size = *command_size.borrow();
+        let result = exec(runtime_config.command.clone(), shell.clone(), size).await;
         let (stdout, stderr, status) = match result {
             Ok(result) => result,
             Err(e) => (vec![], e.to_string().bytes().collect(), 1),
@@ -101,6 +103,7 @@ pub async fn run_executor_precise<S: Store>(
     runtime_config: RuntimeConfig,
     shell: Option<(String, Vec<String>)>,
     is_suspend: Arc<Mutex<bool>>,
+    command_size: watch::Receiver<Option<(u16, u16)>>,
 ) -> Result<()> {
     let latest_id = store.get_latest_id()?;
     let mut counter = latest_id.map(|id| id.0 + 1).unwrap_or(0);
@@ -117,7 +120,8 @@ pub async fn run_executor_precise<S: Store>(
             eprintln!("Failed to send start: {:?}", e);
         }
 
-        let result = exec(runtime_config.command.clone(), shell.clone()).await;
+        let size = *command_size.borrow();
+        let result = exec(runtime_config.command.clone(), shell.clone(), size).await;
         let (stdout, stderr, status) = match result {
             Ok(result) => result,
             Err(e) => (vec![], e.to_string().bytes().collect(), 1),

@@ -36,6 +36,7 @@ pub struct ExecutionResult {
     fold: bool,
 
     rect: Rect,
+    last_body_size: Option<(u16, u16)>,
 }
 
 impl ExecutionResult {
@@ -53,6 +54,7 @@ impl ExecutionResult {
             x_position: 0,
             y_position: 0,
             rect: Rect::default(),
+            last_body_size: None,
         }
     }
 
@@ -185,7 +187,7 @@ impl Component for ExecutionResult {
             current = folded_text.to_string();
             y_max = text_height(&folded_text);
             if y_max > area.height as usize {
-                x_max = (area.width - 1) as usize;
+                x_max = area.width.saturating_sub(1) as usize;
                 let folded_text = fold_text(&text, x_max);
                 current = folded_text.to_string();
                 y_max = text_height(&folded_text);
@@ -256,6 +258,14 @@ impl Component for ExecutionResult {
         let current = current.into_text()?;
         let paragraph = Paragraph::new(current).scroll((self.y_position, self.x_position));
         f.render_widget(paragraph, body);
+
+        let body_size = (body.width.max(1), body.height.max(1));
+        if self.last_body_size != Some(body_size) {
+            self.last_body_size = Some(body_size);
+            if let Some(tx) = &self.command_tx {
+                let _ = tx.send(Action::SetCommandSize(body_size.0, body_size.1));
+            }
+        }
 
         self.y_max_scroll_size = y_scrollable as u16;
         self.y_area_size = body.height;
@@ -364,5 +374,70 @@ use color_eyre::eyre::Result;
         let text = "\u{1b}[31mredtextredtext\u{1b}[0m";
         let result = remove_ansi(text);
         assert_eq!(result, "redtextredtext");
+    }
+
+    fn draw_and_collect_size(
+        component: &mut ExecutionResult,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<Action>,
+        area: Rect,
+    ) -> Option<(u16, u16)> {
+        let backend = ratatui::backend::TestBackend::new(area.width, area.height);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|f| {
+                component.draw(f, area).unwrap();
+            })
+            .unwrap();
+        let mut last = None;
+        while let Ok(action) = rx.try_recv() {
+            if let Action::SetCommandSize(w, h) = action {
+                last = Some((w, h));
+            }
+        }
+        last
+    }
+
+    #[test]
+    fn test_draw_emits_body_size_accounting_for_scrollbars() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut component = ExecutionResult::new(true);
+        component.register_action_handler(tx).unwrap();
+
+        let area = Rect::new(0, 0, 10, 5);
+
+        // Content fits: no scrollbars
+        component.set_result(Some(Text::new("a\nb\nc")));
+        assert_eq!(
+            draw_and_collect_size(&mut component, &mut rx, area),
+            Some((10, 5))
+        );
+
+        // Content overflows vertically: vertical scrollbar takes 1 column
+        component.set_result(Some(Text::new("1\n2\n3\n4\n5\n6\n7")));
+        assert_eq!(
+            draw_and_collect_size(&mut component, &mut rx, area),
+            Some((9, 5))
+        );
+
+        // Unfold mode with long line: horizontal scrollbar takes 1 row
+        component.set_fold(false);
+        component.set_result(Some(Text::new("0123456789abcdef")));
+        assert_eq!(
+            draw_and_collect_size(&mut component, &mut rx, area),
+            Some((10, 4))
+        );
+
+        // Unfold mode overflowing both axes: both scrollbars take 1 each
+        component.set_result(Some(Text::new("0123456789abcdef\n2\n3\n4\n5\n6")));
+        assert_eq!(
+            draw_and_collect_size(&mut component, &mut rx, area),
+            Some((9, 4))
+        );
+
+        // Zero-sized area must not underflow/panic and clamps to (1, 1)
+        assert_eq!(
+            draw_and_collect_size(&mut component, &mut rx, Rect::new(0, 0, 0, 0)),
+            Some((1, 1))
+        );
     }
 }
