@@ -14,6 +14,7 @@ use super::{
 use crate::{
     action::{Action, DiffMode},
     config::{Config, KeyBindings, RuntimeConfig},
+    exec::{FOOTER_HEIGHT, HEADER_HEIGHT, HISTORY_WIDTH},
     mode::Mode,
     store::Record,
     widget::history_item::HistoryItem,
@@ -157,11 +158,11 @@ impl Component for Home {
             return Ok(());
         }
 
-        let header_length = if self.is_no_title { 0 } else { 3 };
+        let header_length = if self.is_no_title { 0 } else { HEADER_HEIGHT };
         let [header, middle, footer] = Layout::vertical([
             Constraint::Length(header_length),
             Constraint::Fill(100),
-            Constraint::Length(1),
+            Constraint::Length(FOOTER_HEIGHT),
         ])
         .areas(area);
 
@@ -178,7 +179,8 @@ impl Component for Home {
 
         if self.timemachine_mode {
             let [execution_result, history] =
-                Layout::horizontal([Constraint::Fill(100), Constraint::Length(21)]).areas(middle);
+                Layout::horizontal([Constraint::Fill(100), Constraint::Length(HISTORY_WIDTH)])
+                    .areas(middle);
             self.history_component.draw(f, history)?;
             self.execution_result_component.draw(f, execution_result)?;
         } else {

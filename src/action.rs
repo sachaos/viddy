@@ -75,6 +75,7 @@ pub enum Action {
     DiffDetected,
     SetNoTitle(bool),
     SwitchNoTitle,
+    SetCommandSize(u16, u16),
     InsertHistory(ExecutionId, DateTime<Local>),
     UpdateHistoryResult(ExecutionId, Option<(u32, u32)>, i32),
     UpdateLatestHistoryCount,

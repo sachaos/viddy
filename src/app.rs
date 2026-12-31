@@ -9,7 +9,7 @@ use ratatui::{prelude::Rect, widgets::Block};
 use serde::{Deserialize, Serialize};
 use tokio::{
     runtime,
-    sync::{mpsc, Mutex},
+    sync::{mpsc, watch, Mutex},
 };
 use tracing_subscriber::field::debug;
 
@@ -20,6 +20,7 @@ use crate::{
     components::{fps::FpsCounter, home::Home, Component},
     config::{Config, RuntimeConfig},
     diff::{diff_and_mark, diff_and_mark_delete},
+    exec::calculate_command_size,
     mode::Mode,
     old_config::OldConfig,
     runner::{run_executor, run_executor_precise},
@@ -187,6 +188,11 @@ impl<S: Store> App<S> {
             action_tx.send(Action::SetTimemachineMode(true))?;
         }
 
+        let initial_command_size = crossterm::terminal::size().ok().map(|(w, h)| {
+            calculate_command_size(w, h, self.is_no_title, self.timemachine_mode, false, false)
+        });
+        let (command_size_tx, command_size_rx) = watch::channel(initial_command_size);
+
         let executor_handle = if self.read_only {
             tokio::spawn(async move {
                 loop {
@@ -200,6 +206,7 @@ impl<S: Store> App<S> {
                 self.runtime_config.clone(),
                 self.shell.clone(),
                 self.is_suspend.clone(),
+                command_size_rx,
             ))
         } else {
             tokio::spawn(run_executor(
@@ -208,6 +215,7 @@ impl<S: Store> App<S> {
                 self.runtime_config.clone(),
                 self.shell.clone(),
                 self.is_suspend.clone(),
+                command_size_rx,
             ))
         };
 
@@ -497,6 +505,9 @@ impl<S: Store> App<S> {
                     }
                     Action::SetNoTitle(is_no_title) => {
                         self.is_no_title = is_no_title;
+                    }
+                    Action::SetCommandSize(columns, lines) => {
+                        let _ = command_size_tx.send(Some((columns.max(1), lines.max(1))));
                     }
                     Action::ShowHelp => {
                         action_tx.send(Action::SetMode(Mode::Help))?;
